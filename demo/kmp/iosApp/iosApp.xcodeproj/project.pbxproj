@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXFileReference section */
-		24DDAAB2E60605814A542092 /* TestIosBuid.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TestIosBuid.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		24DDAAB2E60605814A542092 /* IosBuilderDemo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = IosBuilderDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -59,7 +59,7 @@
 		F1E6D943F9D00AD0C5DBA969 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				24DDAAB2E60605814A542092 /* TestIosBuid.app */,
+				24DDAAB2E60605814A542092 /* IosBuilderDemo.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -87,7 +87,7 @@
 			packageProductDependencies = (
 			);
 			productName = iosApp;
-			productReference = 24DDAAB2E60605814A542092 /* TestIosBuid.app */;
+			productReference = 24DDAAB2E60605814A542092 /* IosBuilderDemo.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */

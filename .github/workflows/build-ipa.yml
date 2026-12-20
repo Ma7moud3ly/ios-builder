@@ -1,0 +1,224 @@
+# Builds an unsigned (ad-hoc signed) .ipa from a public iOS project repo.
+# Run it from Actions > Build IPA > Run workflow. Leave repo_url empty to build the bundled KMP demo.
+
+name: Build IPA
+
+run-name: "IPA · ${{ inputs.project_type }} · ${{ inputs.repo_url || 'demo/kmp' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: "Public git repo URL or owner/repo (empty = bundled KMP demo)"
+        required: false
+        default: ""
+      project_type:
+        description: "Project type"
+        type: choice
+        options: [kmp, swift, flutter, react-native]
+        default: kmp
+      ref:
+        description: "Branch, tag or commit (empty = default branch)"
+        required: false
+        default: ""
+      project_path:
+        description: "Project folder inside the repo (empty = repo root)"
+        required: false
+        default: ""
+      scheme:
+        description: "Xcode scheme, or flavor for Flutter (empty = auto)"
+        required: false
+        default: ""
+      configuration:
+        description: "Build configuration"
+        type: choice
+        options: [Release, Debug]
+        default: Release
+      xcode_version:
+        description: "Xcode version, e.g. 16.4 (empty = runner default)"
+        required: false
+        default: ""
+      java_version:
+        description: "JDK version (KMP)"
+        required: false
+        default: "17"
+      node_version:
+        description: "Node.js version (React Native)"
+        required: false
+        default: "22"
+      flutter_version:
+        description: "Flutter version, e.g. 3.29.0 (empty = latest stable)"
+        required: false
+        default: ""
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      REPO_URL: ${{ inputs.repo_url }}
+      PROJECT_TYPE: ${{ inputs.project_type }}
+      REF: ${{ inputs.ref }}
+      PROJECT_PATH: ${{ inputs.project_path }}
+      SCHEME: ${{ inputs.scheme }}
+      CONFIGURATION: ${{ inputs.configuration }}
+      XCODE_VERSION: ${{ inputs.xcode_version }}
+      SCRIPTS: ${{ github.workspace }}/builder/scripts
+      OUT_DIR: ${{ github.workspace }}/output
+
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v4
+        with:
+          path: builder
+
+      - name: Fetch source
+        run: |
+          if [ -z "$REPO_URL" ]; then
+            echo "No repo_url: building the bundled KMP demo"
+            if [ "$PROJECT_TYPE" != "kmp" ]; then
+              echo "::warning::project_type '$PROJECT_TYPE' ignored, the demo is a KMP project"
+            fi
+            echo "PROJECT_TYPE=kmp" >> "$GITHUB_ENV"
+            echo "APP_DIR=$GITHUB_WORKSPACE/builder/demo/kmp" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          URL="$REPO_URL"
+          [[ "$URL" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && URL="https://github.com/$URL.git"
+
+          git init -q src
+          cd src
+          git remote add origin "$URL"
+          git fetch --depth 1 origin "${REF:-HEAD}"
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1
+          echo "Commit: $(git rev-parse HEAD)"
+
+          APP_DIR="$GITHUB_WORKSPACE/src/${PROJECT_PATH#/}"
+          [ -d "$APP_DIR" ] || { echo "::error::project_path not found: $PROJECT_PATH"; exit 1; }
+          echo "APP_DIR=${APP_DIR%/}" >> "$GITHUB_ENV"
+
+      - name: Select Xcode
+        run: |
+          if [ -n "$XCODE_VERSION" ]; then
+            sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          fi
+          xcodebuild -version
+
+      # ---------- KMP ----------
+      - name: Set up JDK
+        if: env.PROJECT_TYPE == 'kmp'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java_version }}
+
+      - name: Set up Gradle
+        if: env.PROJECT_TYPE == 'kmp'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Kotlin/Native toolchain
+        if: env.PROJECT_TYPE == 'kmp'
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('**/libs.versions.toml', '**/*.gradle.kts') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      # The Xcode project's Run Script phase calls Gradle to build the Kotlin framework.
+      - name: Build KMP app
+        if: env.PROJECT_TYPE == 'kmp'
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          chmod +x gradlew
+          PODFILE="$(find . -maxdepth 2 -name Podfile -not -path '*/node_modules/*' | head -n 1)"
+          if [ -n "$PODFILE" ]; then
+            ./gradlew generateDummyFramework || echo "::warning::generateDummyFramework failed, trying pod install anyway"
+            "$SCRIPTS/pod-install.sh" "$(dirname "$PODFILE")"
+          fi
+          "$SCRIPTS/build-xcode.sh" .
+
+      # ---------- Swift ----------
+      - name: Build Swift app
+        if: env.PROJECT_TYPE == 'swift'
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          SPEC="$(find . -maxdepth 2 -name project.yml | head -n 1)"
+          if [ -n "$SPEC" ] && ! find "$(dirname "$SPEC")" -maxdepth 1 -name '*.xcodeproj' | grep -q .; then
+            brew install xcodegen
+            (cd "$(dirname "$SPEC")" && xcodegen generate)
+          fi
+          PODFILE="$(find . -maxdepth 2 -name Podfile | head -n 1)"
+          [ -n "$PODFILE" ] && "$SCRIPTS/pod-install.sh" "$(dirname "$PODFILE")"
+          "$SCRIPTS/build-xcode.sh" .
+
+      # ---------- Flutter ----------
+      - name: Set up Flutter
+        if: env.PROJECT_TYPE == 'flutter'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ inputs.flutter_version }}
+          cache: true
+
+      - name: Build Flutter app
+        if: env.PROJECT_TYPE == 'flutter'
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          flutter --version
+          flutter pub get
+          MODE="--release"; [ "$CONFIGURATION" = "Debug" ] && MODE="--debug"
+          FLAVOR=(); [ -n "$SCHEME" ] && FLAVOR=(--flavor "$SCHEME")
+          flutter build ios "$MODE" --no-codesign "${FLAVOR[@]}"
+          APP="$(find build/ios -maxdepth 2 -path '*iphoneos*' -name '*.app' | head -n 1)"
+          [ -n "$APP" ] || { echo "::error::No .app found under build/ios"; exit 1; }
+          echo "APP_PATH=$PWD/$APP" >> "$GITHUB_ENV"
+
+      # ---------- React Native ----------
+      - name: Set up Node
+        if: env.PROJECT_TYPE == 'react-native'
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node_version }}
+
+      - name: Build React Native app
+        if: env.PROJECT_TYPE == 'react-native'
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          corepack enable || true
+          if   [ -f yarn.lock ];          then yarn install
+          elif [ -f pnpm-lock.yaml ];     then pnpm install
+          elif [ -f bun.lockb ] || [ -f bun.lock ]; then npm i -g bun && bun install
+          elif [ -f package-lock.json ];  then npm ci
+          else npm install
+          fi
+
+          if [ ! -d ios ] && grep -q '"expo"' package.json; then
+            CI=1 npx expo prebuild --platform ios --no-install
+          fi
+          [ -d ios ] || { echo "::error::No ios folder in $APP_DIR"; exit 1; }
+
+          "$SCRIPTS/pod-install.sh" ios
+          "$SCRIPTS/build-xcode.sh" ios
+
+      # ---------- Package ----------
+      - name: Package IPA
+        run: |
+          [ -n "${APP_PATH:-}" ] || { echo "::error::No app was built"; exit 1; }
+          "$SCRIPTS/package-ipa.sh" "$APP_PATH" "$OUT_DIR"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.IPA_NAME }}-ipa
+          path: ${{ env.IPA_PATH }}
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ${{ runner.temp }}/xcode/xcodebuild.log
+          if-no-files-found: ignore

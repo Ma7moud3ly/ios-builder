@@ -1,27 +1,42 @@
-This is a Kotlin Multiplatform project targeting Android, iOS, Desktop (JVM).
+# ios-builder
 
-* [/iosApp](./iosApp/iosApp) contains an iOS application. Even if you’re sharing your UI with Compose Multiplatform,
-  you need this entry point for your iOS app. This is also where you should add SwiftUI code for your project.
+Builds an unsigned `.ipa` from a public iOS project repo on GitHub Actions (macOS runner).
+No Apple account or certificate is needed. The app is ad-hoc signed, ready for sideloading tools that re-sign it.
 
-* [/shared](./shared/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-  - [commonMain](./shared/src/commonMain/kotlin) is for code that’s common for all targets.
-  - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-    For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-    the [iosMain](./shared/src/iosMain/kotlin) folder would be the right place for such calls.
-    Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./shared/src/jvmMain/kotlin)
-    folder is the appropriate location.
+Supported project types: **Swift**, **KMP**, **Flutter**, **React Native** (incl. Expo).
 
-### Running the apps
+## Usage
 
-Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and options:
+1. Go to **Actions → Build IPA → Run workflow**.
+2. Fill the inputs and run.
+3. Download the `.ipa` from the run's **Artifacts**.
 
-- Android app: `./gradlew :androidApp:assembleDebug`
-- Desktop app:
-  - Hot reload: `./gradlew :desktopApp:hotRun --auto`
-  - Standard run: `./gradlew :desktopApp:run`
-- iOS app: open the [/iosApp](./iosApp) directory in Xcode and run it from there.
+| Input | Description |
+|---|---|
+| `repo_url` | Public git URL or `owner/repo`. Empty = build the bundled demo. |
+| `project_type` | `kmp`, `swift`, `flutter`, `react-native` |
+| `ref` | Branch, tag or commit. Empty = default branch. |
+| `project_path` | Project folder inside the repo. Empty = repo root. |
+| `scheme` | Xcode scheme (Flutter: flavor). Empty = auto-detected. |
+| `configuration` | `Release` or `Debug` |
+| `xcode_version` | e.g. `16.4`. Empty = runner default. |
+| `java_version` | JDK for KMP (default `17`). |
+| `node_version` | Node.js for React Native (default `22`). |
+| `flutter_version` | e.g. `3.29.0`. Empty = latest stable. |
 
----
+## What each type does
 
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…
+- **Swift**: runs `xcodegen` if there is a `project.yml` and no `.xcodeproj`, `pod install` if there is a `Podfile`, then archives.
+- **KMP**: sets up JDK/Gradle, runs `pod install` if needed, then archives the Xcode project (its Run Script builds the Kotlin framework).
+- **Flutter**: `flutter pub get` and `flutter build ios --no-codesign`.
+- **React Native**: installs JS deps (npm/yarn/pnpm/bun), runs `expo prebuild` if there is no `ios` folder, `pod install`, then archives.
+
+If the build fails, the full `xcodebuild` log is uploaded as the `xcodebuild-log` artifact.
+
+Flutter `Debug` builds can't launch on a device without a debugger; use `Release`.
+
+## Layout
+
+- [.github/workflows/build-ipa.yml](.github/workflows/build-ipa.yml): the workflow.
+- [scripts/](scripts): `build-xcode.sh` (finds workspace/project + scheme, archives unsigned), `pod-install.sh`, `package-ipa.sh` (makes the `.ipa`).
+- [demo/kmp](demo/kmp): Compose Multiplatform demo app (Android, iOS, Desktop). Built when `repo_url` is empty.

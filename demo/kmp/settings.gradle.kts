@@ -1,4 +1,4 @@
-rootProject.name = "TestIosBuid"
+rootProject.name = "IosBuilderDemo"
 
 pluginManagement {
     repositories {

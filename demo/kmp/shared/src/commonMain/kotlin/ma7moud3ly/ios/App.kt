@@ -16,8 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import org.jetbrains.compose.resources.painterResource
 
-import testiosbuid.shared.generated.resources.Res
-import testiosbuid.shared.generated.resources.compose_multiplatform
+import iosbuilderdemo.shared.generated.resources.Res
+import iosbuilderdemo.shared.generated.resources.compose_multiplatform
 
 @Composable
 @Preview
