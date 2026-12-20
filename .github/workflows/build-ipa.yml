@@ -165,6 +165,10 @@ jobs:
             brew install xcodegen
             (cd "$(dirname "$SPEC")" && xcodegen generate)
           fi
+          if ! find . -maxdepth 3 -name '*.xcodeproj' -not -path '*/Pods/*' | grep -q .; then
+            echo "::error::No .xcodeproj in the repo (often excluded by .gitignore). It can't be built from source as-is."
+            exit 1
+          fi
           PODFILE="$(find . -maxdepth 2 -name Podfile | head -n 1)"
           [ -n "$PODFILE" ] && "$SCRIPTS/pod-install.sh" "$(dirname "$PODFILE")"
           "$SCRIPTS/build-xcode.sh" .
