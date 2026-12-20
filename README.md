@@ -16,7 +16,7 @@ Supported project types: **Swift**, **KMP**, **Flutter**, **React Native** (incl
 | `repo_url` | Public git URL or `owner/repo`. Empty = build the bundled demo. |
 | `project_type` | `kmp`, `swift`, `flutter`, `react-native` |
 | `ref` | Branch, tag or commit. Empty = default branch. |
-| `project_path` | Project folder inside the repo. Empty = repo root. |
+| `project_path` | Project folder inside the repo. Empty = repo root, or the first folder with `gradlew` / `pubspec.yaml` / `package.json` (KMP / Flutter / RN). |
 | `scheme` | Xcode scheme (Flutter: flavor). Empty = auto-detected. |
 | `configuration` | `Release` or `Debug` |
 | `xcode_version` | e.g. `16.4`. Empty = runner default. |

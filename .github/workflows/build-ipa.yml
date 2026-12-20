@@ -22,7 +22,7 @@ on:
         required: false
         default: ""
       project_path:
-        description: "Project folder inside the repo (empty = repo root)"
+        description: "Project folder inside the repo (empty = auto-detect)"
         required: false
         default: ""
       scheme:
@@ -97,7 +97,23 @@ jobs:
 
           APP_DIR="$GITHUB_WORKSPACE/src/${PROJECT_PATH#/}"
           [ -d "$APP_DIR" ] || { echo "::error::project_path not found: $PROJECT_PATH"; exit 1; }
-          echo "APP_DIR=${APP_DIR%/}" >> "$GITHUB_ENV"
+          APP_DIR="${APP_DIR%/}"
+
+          # project_path empty and the marker file not at the root: use the shallowest folder holding it.
+          case "$PROJECT_TYPE" in
+            kmp)          MARKER=gradlew ;;
+            flutter)      MARKER=pubspec.yaml ;;
+            react-native) MARKER=package.json ;;
+            *)            MARKER="" ;;
+          esac
+          if [ -z "$PROJECT_PATH" ] && [ -n "$MARKER" ] && [ ! -f "$APP_DIR/$MARKER" ]; then
+            FOUND="$(find "$APP_DIR" -maxdepth 4 -name node_modules -prune -o -name "$MARKER" -type f -print \
+              | awk -F/ '{ print NF "\t" $0 }' | sort -n | head -n 1 | cut -f2-)"
+            [ -n "$FOUND" ] || { echo "::error::No $MARKER found. Is project_type '$PROJECT_TYPE' right?"; exit 1; }
+            APP_DIR="$(dirname "$FOUND")"
+            echo "Detected project folder: ${APP_DIR#$GITHUB_WORKSPACE/src/}"
+          fi
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
 
       - name: Select Xcode
         run: |
